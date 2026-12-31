@@ -1,0 +1,51 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Aftertone" Manufacturer="chiaker" Version="$(var.Version)"
+           UpgradeCode="FF825612-5D2A-4EBC-BC52-6F928792E3DD" Language="1049" Codepage="1251"
+           Scope="perUser" InstallerVersion="500">
+    <SummaryInformation Codepage="1251" />
+    <MajorUpgrade DowngradeErrorMessage="Уже установлена более новая версия Aftertone." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="Aftertone.ico" SourceFile="ui\aftertone.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Aftertone.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/chiaker/Aftertone" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Aftertone">
+          <Component Id="Client" Guid="E8747B9C-D151-41B4-8ED4-A7334DB7D053">
+            <File Id="Exe" Source="$(var.Output)\Aftertone.exe" />
+            <File Source="$(var.Output)\WebView2Loader.dll" />
+            <File Source="$(var.Output)\Inter-OFL.txt" />
+            <File Source="$(var.Output)\Phosphor-LICENSE.txt" />
+            <File Source="$(var.Output)\hls-LICENSE.txt" />
+            <Shortcut Id="Start" Directory="ProgramMenuFolder" Name="Aftertone" WorkingDirectory="INSTALLFOLDER" Target="[#Exe]" Icon="Aftertone.ico" />
+            <RegistryValue Root="HKCU" Key="Software\chiaker\Aftertone" Name="Version" Value="$(var.Version)" Type="string" KeyPath="yes" />
+            <RemoveFolder Id="RemoveApp" Directory="INSTALLFOLDER" On="uninstall" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <Feature Id="Main" Title="Aftertone" Level="1"><ComponentRef Id="Client" /></Feature>
+    <UI>
+      <TextStyle Id="Normal" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="Title" FaceName="Segoe UI" Size="15" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="Normal" />
+      <Dialog Id="Welcome" Width="330" Height="155" Title="Установка Aftertone">
+        <Control Id="Header" Type="Text" X="16" Y="14" Width="300" Height="26" Text="{\Title}Aftertone $(var.Version)" />
+        <Control Id="Text" Type="Text" X="17" Y="49" Width="295" Height="50" Text="Закройте предыдущую версию перед установкой. Приложение установится для текущего пользователя. Ярлык появится в меню «Пуск»." />
+        <Control Id="Line" Type="Line" X="0" Y="106" Width="330" Height="1" />
+        <Control Id="Install" Type="PushButton" X="153" Y="120" Width="85" Height="20" Default="yes" Text="Установить"><Publish Event="EndDialog" Value="Return" /></Control>
+        <Control Id="Cancel" Type="PushButton" X="243" Y="120" Width="70" Height="20" Cancel="yes" Text="Отмена"><Publish Event="EndDialog" Value="Exit" /></Control>
+      </Dialog>
+      <Dialog Id="Done" Width="300" Height="105" Title="Aftertone">
+        <Control Id="Text" Type="Text" X="16" Y="16" Width="268" Height="40" Text="Установка завершена. Откройте Aftertone через меню «Пуск»." />
+        <Control Id="Close" Type="PushButton" X="210" Y="65" Width="72" Height="20" Default="yes" Cancel="yes" Text="Готово"><Publish Event="EndDialog" Value="Return" /></Control>
+      </Dialog>
+      <InstallUISequence>
+        <Show Dialog="Welcome" Before="ExecuteAction" Condition="NOT Installed AND NOT REMOVE" />
+        <Show Dialog="Done" OnExit="success" Condition="NOT REMOVE" />
+      </InstallUISequence>
+    </UI>
+  </Package>
+</Wix>

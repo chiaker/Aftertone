@@ -1,0 +1,6 @@
+* text=auto
+*.ttf binary
+*.ico binary
+*.rgba binary
+*.png binary
+ui/hls.js -text

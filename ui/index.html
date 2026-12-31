@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ru" data-theme="glass">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/hls.js"></script>
+  <script defer src="/features.js"></script>
+  <script defer src="/app.js"></script>
+  <title>Aftertone</title>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-collapse" viewBox="0 0 24 24"><path d="M10 4v6H4m16 0h-6V4M4 14h6v6m4 0v-6h6" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M3 6h2c5 0 8 12 13 12h3m-3-3 3 3-3 3M3 18h2c2 0 3.5-2 5-4m4-5c1.4-2 2.4-3 4-3h3m-3-3 3 3-3 3" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="i-home" viewBox="0 0 256 256"><path d="M219.31,108.68l-80-80a16,16,0,0,0-22.62,0l-80,80A15.87,15.87,0,0,0,32,120v96a8,8,0,0,0,8,8H216a8,8,0,0,0,8-8V120A15.87,15.87,0,0,0,219.31,108.68ZM208,208H48V120l80-80,80,80Z"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 256 256"><path d="M178,40c-20.65,0-38.73,8.88-50,23.89C116.73,48.88,98.65,40,78,40a62.07,62.07,0,0,0-62,62c0,70,103.79,126.66,108.21,129a8,8,0,0,0,7.58,0C136.21,228.66,240,172,240,102A62.07,62.07,0,0,0,178,40ZM128,214.8C109.74,204.16,32,155.69,32,102A46.06,46.06,0,0,1,78,56c19.45,0,35.78,10.36,42.6,27a8,8,0,0,0,14.8,0c6.82-16.67,23.15-27,42.6-27a46.06,46.06,0,0,1,46,46C224,155.61,146.24,204.15,128,214.8Z"/></symbol>
+    <symbol id="i-liked" viewBox="0 0 256 256"><path d="M240,102c0,70-103.79,126.66-108.21,129a8,8,0,0,1-7.58,0C119.79,228.66,16,172,16,102A62.07,62.07,0,0,1,78,40c20.65,0,38.73,8.88,50,23.89C139.27,48.88,157.35,40,178,40A62.07,62.07,0,0,1,240,102Z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 256 256"><path d="M136,80v43.47l36.12,21.67a8,8,0,0,1-8.24,13.72l-40-24A8,8,0,0,1,120,128V80a8,8,0,0,1,16,0Zm-8-48A95.44,95.44,0,0,0,60.08,60.15C52.81,67.51,46.35,74.59,40,82V64a8,8,0,0,0-16,0v40a8,8,0,0,0,8,8H72a8,8,0,0,0,0-16H49c7.15-8.42,14.27-16.35,22.39-24.57a80,80,0,1,1,1.66,114.75,8,8,0,1,0-11,11.64A96,96,0,1,0,128,32Z"/></symbol>
+    <symbol id="i-list" viewBox="0 0 256 256"><path d="M32,64a8,8,0,0,1,8-8H216a8,8,0,0,1,0,16H40A8,8,0,0,1,32,64Zm104,56H40a8,8,0,0,0,0,16h96a8,8,0,0,0,0-16Zm0,64H40a8,8,0,0,0,0,16h96a8,8,0,0,0,0-16Zm112-24a8,8,0,0,1-3.76,6.78l-64,40A8,8,0,0,1,168,200V120a8,8,0,0,1,12.24-6.78l64,40A8,8,0,0,1,248,160Zm-23.09,0L184,134.43v51.14Z"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 256 256"><path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 256 256"><path d="M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z"/></symbol>
+    <symbol id="i-link" viewBox="0 0 256 256"><path d="M165.66,90.34a8,8,0,0,1,0,11.32l-64,64a8,8,0,0,1-11.32-11.32l64-64A8,8,0,0,1,165.66,90.34ZM215.6,40.4a56,56,0,0,0-79.2,0L106.34,70.45a8,8,0,0,0,11.32,11.32l30.06-30a40,40,0,0,1,56.57,56.56l-30.07,30.06a8,8,0,0,0,11.31,11.32L215.6,119.6a56,56,0,0,0,0-79.2ZM138.34,174.22l-30.06,30.06a40,40,0,1,1-56.56-56.57l30.05-30.05a8,8,0,0,0-11.32-11.32L40.4,136.4a56,56,0,0,0,79.2,79.2l30.06-30.07a8,8,0,0,0-11.32-11.31Z"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 256 256"><path d="M221.66,133.66l-72,72a8,8,0,0,1-11.32-11.32L196.69,136H40a8,8,0,0,1,0-16H196.69L138.34,61.66a8,8,0,0,1,11.32-11.32l72,72A8,8,0,0,1,221.66,133.66Z"/></symbol>
+    <symbol id="i-external" viewBox="0 0 256 256"><path d="M200,64V168a8,8,0,0,1-16,0V83.31L69.66,197.66a8,8,0,0,1-11.32-11.32L172.69,72H88a8,8,0,0,1,0-16H192A8,8,0,0,1,200,64Z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 256 256"><path d="M240,128a15.74,15.74,0,0,1-7.6,13.51L88.32,229.65a16,16,0,0,1-16.2.3A15.86,15.86,0,0,1,64,216.13V39.87a15.86,15.86,0,0,1,8.12-13.82,16,16,0,0,1,16.2.3L232.4,114.49A15.74,15.74,0,0,1,240,128Z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 256 256"><path d="M216,48V208a16,16,0,0,1-16,16H160a16,16,0,0,1-16-16V48a16,16,0,0,1,16-16h40A16,16,0,0,1,216,48ZM96,32H56A16,16,0,0,0,40,48V208a16,16,0,0,0,16,16H96a16,16,0,0,0,16-16V48A16,16,0,0,0,96,32Z"/></symbol>
+    <symbol id="i-skip" viewBox="0 0 256 256"><path d="M208,40V216a8,8,0,0,1-16,0V146.77L72.43,221.55A15.95,15.95,0,0,1,48,208.12V47.88A15.95,15.95,0,0,1,72.43,34.45L192,109.23V40a8,8,0,0,1,16,0Z"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 256 256"><path d="M155.51,24.81a8,8,0,0,0-8.42.88L77.25,80H32A16,16,0,0,0,16,96v64a16,16,0,0,0,16,16H77.25l69.84,54.31A8,8,0,0,0,160,224V32A8,8,0,0,0,155.51,24.81ZM32,96H72v64H32ZM144,207.64,88,164.09V91.91l56-43.55Zm54-106.08a40,40,0,0,1,0,52.88,8,8,0,0,1-12-10.58,24,24,0,0,0,0-31.72,8,8,0,0,1,12-10.58ZM248,128a79.9,79.9,0,0,1-20.37,53.34,8,8,0,0,1-11.92-10.67,64,64,0,0,0,0-85.33,8,8,0,1,1,11.92-10.67A79.83,79.83,0,0,1,248,128Z"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 256 256"><path d="M53.92,34.62A8,8,0,1,0,42.08,45.38L73.55,80H32A16,16,0,0,0,16,96v64a16,16,0,0,0,16,16H77.25l69.84,54.31A8,8,0,0,0,160,224V175.09l42.08,46.29a8,8,0,1,0,11.84-10.76ZM32,96H72v64H32ZM144,207.64,88,164.09V95.89l56,61.6Zm42-63.77a24,24,0,0,0,0-31.72,8,8,0,1,1,12-10.57,40,40,0,0,1,0,52.88,8,8,0,0,1-12-10.59Zm-80.16-76a8,8,0,0,1,1.4-11.23l39.85-31A8,8,0,0,1,160,32v74.83a8,8,0,0,1-16,0V48.36l-26.94,21A8,8,0,0,1,105.84,67.91ZM248,128a79.9,79.9,0,0,1-20.37,53.34,8,8,0,0,1-11.92-10.67,64,64,0,0,0,0-85.33,8,8,0,1,1,11.92-10.67A79.83,79.83,0,0,1,248,128Z"/></symbol>
+    <symbol id="i-music" viewBox="0 0 256 256"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm0-144a56.06,56.06,0,0,0-56,56,8,8,0,0,1-16,0,72.08,72.08,0,0,1,72-72,8,8,0,0,1,0,16Zm72,56a72.08,72.08,0,0,1-72,72,8,8,0,0,1,0-16,56.06,56.06,0,0,0,56-56,8,8,0,0,1,16,0Zm-40,0a32,32,0,1,0-32,32A32,32,0,0,0,160,128Zm-48,0a16,16,0,1,1,16,16A16,16,0,0,1,112,128Z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 256 256"><path d="M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 256 256"><path d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z"/></symbol>
+  </svg>
+
+  <div class="shell">
+    <header class="masthead glass">
+      <button class="brand" type="button" data-view="home" aria-label="Aftertone, главная">
+        <svg class="turntable" aria-hidden="true" viewBox="0 0 64 64" fill="none">
+          <rect x="1" y="1" width="62" height="62" rx="14" fill="#191a20" stroke="#42434a" stroke-width="2"/>
+          <circle cx="26" cy="32" r="20" fill="#faf7ef"/>
+          <circle cx="26" cy="32" r="8" fill="#191a20"/>
+          <circle cx="26" cy="32" r="2.4" fill="#faf7ef"/>
+          <path d="M12 32a14 14 0 0 1 14-14" stroke="#191a20" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+          <path d="M53 15v20L40 48" stroke="#191a20" stroke-width="12" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+          <path d="M53 15v20L40 48" stroke="var(--accent)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+          <circle cx="53" cy="15" r="5" fill="var(--accent)"/>
+          <path d="M35 48l9-9 6 6-9 9z" fill="var(--accent)"/>
+        </svg><span>aftertone</span>
+      </button>
+      <nav class="navigation" aria-label="Разделы">
+        <button type="button" data-view="home" title="Главная"><svg><use href="#i-home"/></svg><span>Главная</span></button>
+        <button type="button" data-view="favorites" title="Лайки"><svg><use href="#i-heart"/></svg><span>Лайки</span></button>
+        <button type="button" data-view="library" title="Библиотека"><svg><use href="#i-music"/></svg><span>Библиотека</span></button>
+        <button type="button" data-view="history" aria-label="История"><svg><use href="#i-clock"/></svg><span>История</span></button>
+        <button type="button" data-view="queue" aria-label="Очередь"><svg><use href="#i-list"/></svg><span>Очередь</span></button>
+      </nav>
+      <button class="settings-nav" type="button" data-view="settings" aria-label="Настройки" title="Настройки"><svg><use href="#i-settings"/></svg>Настройки</button>
+    </header>
+
+    <div id="light" aria-hidden="true"></div>
+    <section class="dock" aria-label="Плеер">
+      <div class="player glass" id="player" data-state="empty">
+        <div class="now">
+          <div class="cover" id="now-cover" aria-hidden="true"><svg><use href="#i-music"/></svg></div>
+          <div class="now-label">
+            <span class="player-state" id="player-state">SoundCloud</span>
+            <strong id="now-title">Трек не выбран</strong>
+            <span id="now-artist" hidden></span>
+          </div>
+        </div>
+        <div class="transport">
+          <div class="transport-actions">
+            <button class="icon-button" id="shuffle" type="button" aria-label="Вперемешку" aria-pressed="false"><svg><use href="#i-shuffle"/></svg></button>
+            <button class="icon-button previous" id="previous" type="button" aria-label="Предыдущий трек" title="Предыдущий трек" disabled><svg><use href="#i-skip"/></svg></button>
+            <button class="play-button" id="play" type="button" aria-label="Воспроизвести" disabled><svg><use href="#i-play"/></svg></button>
+            <button class="icon-button" id="next" type="button" aria-label="Следующий трек" title="Следующий трек" disabled><svg><use href="#i-skip"/></svg></button>
+            <button class="icon-button" id="repeat" type="button" aria-label="Повтор" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M17 2l3 3-3 3M20 5H8a5 5 0 0 0-5 5v2m4 10-3-3 3-3m-3 3h12a5 5 0 0 0 5-5v-2" stroke="currentColor" fill="none" stroke-width="1.8"/></svg></button>
+          </div>
+          <div class="timeline">
+            <span id="elapsed">0:00</span><input id="seek" type="range" min="0" max="0" value="0" aria-label="Позиция" disabled><span id="duration">0:00</span>
+          </div>
+          <div class="player-tools">
+            <button class="icon-button" id="now-heart" aria-label="Добавить в избранное" type="button" disabled><svg><use href="#i-heart"/></svg></button>
+            <button class="icon-button" id="source" type="button" aria-label="Открыть на SoundCloud" title="Открыть на SoundCloud" disabled><svg><use href="#i-external"/></svg></button>
+            <span class="volume-divider" aria-hidden="true"></span>
+            <button class="icon-button" id="mute" type="button" aria-label="Выключить звук"><svg><use href="#i-volume"/></svg></button>
+            <button type="button" class="icon-button" id="expand" aria-label="На весь экран" title="На весь экран · F11" disabled><svg><use href="#i-expand"/></svg></button>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <section class="rail glass">
+      <div id="sleeve" class="cover"><svg><use href="#i-music"/></svg></div>
+      <div id="caption"></div>
+      <div id="widget-pane" class="widget-pane" hidden></div>
+      <div id="playback-error" role="status" hidden></div><div class="section-header"><h2>Дальше</h2><button class="icon-button" data-view="queue" aria-label="Вся очередь" id="all-queue"><svg><use href="#i-list"/></svg></button></div>
+      <div id="home-queue" tabindex="0" aria-label="Следующие треки"></div>
+    </section>
+    <div class="intake">
+      <form class="search" id="search-form" role="search">
+        <label class="sr-only" for="search">Название трека или ссылка SoundCloud</label>
+        <button type="submit" class="icon-button" aria-label="Найти" title="Найти"><svg><use href="#i-search"/></svg></button>
+        <input id="search" type="search" placeholder="Трек или исполнитель" maxlength="2048" autocomplete="off" spellcheck="false">
+        <kbd>Ctrl K</kbd>
+      </form>
+      <button class="button primary" id="toolbar-link" title="Открыть ссылку" aria-label="Открыть ссылку" type="button"><svg><use href="#i-link"/></svg><span>Открыть ссылку</span></button>
+    </div>
+    <main id="content" class="content" tabindex="-1"></main>
+  </div>
+
+  <dialog class="dialog glass" id="link-dialog" aria-labelledby="dialog-title">
+    <form id="link-form">
+      <button type="button" class="icon-button close-dialog" id="close-dialog" aria-label="Закрыть"><svg><use href="#i-close"/></svg></button>
+      <h2 id="dialog-title">Открыть в Aftertone</h2>
+      <label for="track-url">Ссылка на трек или плейлист SoundCloud</label>
+      <input id="track-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" maxlength="2048" placeholder="https://soundcloud.com/…" required>
+      <p class="form-error" id="link-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button class="button secondary" type="submit" value="queue">В очередь</button>
+        <button class="button primary" type="submit" value="play"><svg><use href="#i-play"/></svg>Слушать</button>
+      </div>
+    </form>
+  </dialog>
+  <div class="toast glass" id="toast" role="status" hidden></div>
+</body>
+</html>
