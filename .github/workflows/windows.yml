@@ -28,6 +28,8 @@ jobs:
           }
       - name: Build, test and package
         run: ./installer/build.ps1
+      - name: Ensure WebView2 Runtime is installed
+        run: ./tests/webview-runtime.ps1
       - name: Isolated WebView2 checks
         run: ./tests/desktop.ps1
       - name: Check packages and upgrade on disposable Windows runner
