@@ -202,6 +202,16 @@ fn assets(request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
             "text/javascript; charset=utf-8",
             include_bytes!("../ui/features.js"),
         )),
+        #[cfg(feature = "desktop-tests")]
+        "/app.js" if std::env::var_os("AFTERTONE_TEST_PROFILE").is_some() => Some((
+            "text/javascript; charset=utf-8",
+            concat!(
+                include_str!("../ui/app.js"),
+                "\n;",
+                include_str!("../tests/desktop.js")
+            )
+            .as_bytes(),
+        )),
         "/app.js" => Some((
             "text/javascript; charset=utf-8",
             include_bytes!("../ui/app.js"),
@@ -503,6 +513,18 @@ impl App {
             })
             .with_ipc_handler(move |request| {
                 if !app_origin(&request.uri().to_string()) || request.body().len() > 96_000 {
+                    return;
+                }
+                #[cfg(feature = "desktop-tests")]
+                if let Some(result) = request.body().strip_prefix("desktop-test:")
+                    && std::env::var_os("AFTERTONE_TEST_PROFILE").is_some()
+                {
+                    if let Some(profile) = std::env::var_os("LOCALAPPDATA") {
+                        let _ = std::fs::write(
+                            PathBuf::from(profile).join("desktop-result.txt"),
+                            result,
+                        );
+                    }
                     return;
                 }
                 match serde_json::from_str(request.body()) {

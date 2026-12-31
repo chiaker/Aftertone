@@ -22,6 +22,8 @@ jobs:
         run: |
           cargo fmt --check
           if ($LASTEXITCODE) { exit 1 }
+          node --check tests/desktop.js
+          if ($LASTEXITCODE) { exit 1 }
           foreach ($script in 'app','site-controls','desktop','features') {
             node --check "ui/$script.js"
             if ($LASTEXITCODE) { exit 1 }
