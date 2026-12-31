@@ -67,6 +67,7 @@ struct AccessToken {
 }
 
 pub struct SoundCloud {
+    pub(crate) unauthorized: bool,
     pending: Option<account::Pending>,
     session: Option<account::Session>,
     client: Client,
@@ -178,6 +179,7 @@ impl SoundCloud {
             .redirect(Policy::none())
             .build()?;
         Ok(Self {
+            unauthorized: false,
             pending: None,
             session: account::restore(credentials.as_ref()),
             client,
@@ -254,6 +256,21 @@ impl SoundCloud {
         Ok(&self.token.as_ref().expect("token obtained").value)
     }
 
+    // Read workers receive a short-lived access token only. Refresh stays on the owner thread.
+    pub fn reader(&mut self) -> Result<Self, &'static str> {
+        let value = self.token()?.to_owned();
+        Ok(Self {
+            client: self.client.clone(),
+            unauthorized: false,
+            pending: None,
+            session: None,
+            credentials: None,
+            token: Some(AccessToken {
+                value,
+                expires: Instant::now() + Duration::from_secs(60),
+            }),
+        })
+    }
     pub fn search(&mut self, query: &str, web: bool) -> Result<Vec<Track>, &'static str> {
         let client = self.client.clone();
         let mut url = Url::parse(TRACKS_URL).expect("constant tracks address");
@@ -280,6 +297,10 @@ impl SoundCloud {
         };
         let mut response = send(self.token()?)?;
         if response.status() == StatusCode::UNAUTHORIZED {
+            if self.credentials.is_none() {
+                self.unauthorized = true;
+                return Err("Требуется повторный вход");
+            }
             self.token = None;
             if self.session.is_some() {
                 self.user_token(true)?;

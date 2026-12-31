@@ -153,7 +153,7 @@ function fillRadio(force=false) {
       const result=await account("related",{urn:seed.urn});
       if(!valid()) return;
       s.reserve=s.reserve.filter(t=>t.url!==seed.url);
-      const blocked=new Set(s.seen);
+      const blocked=new Set([...s.seen,...storage.hiddenSongs]);
       for(const t of [anchor,current,s.seed,...storage.queue,...storage.history.slice(0,60)]) {
         if(t) {blocked.add(t.url);if(t.urn) blocked.add(t.urn);}
       }
@@ -186,6 +186,7 @@ function fillRadio(force=false) {
 }
 
 function finishTrack() {
+  if(sleepUntil===-1){sleepUntil=0;elements.play.disabled=false;toast("Таймер сна · пауза");return;}
   if (storage.repeat==="one" && current) {
     if (active) active.ready=false;
     playTrack(current,false);
@@ -321,6 +322,19 @@ function showMenu(event,track,release) {
     add("Добавить в очередь",()=>enqueue(track));
     add("Добавить в плейлист",()=>pickPlaylist(track));
   }
+  if(track.isSet)add(storage.pins.some(t=>t.url===track.url)?"Открепить":"Закрепить в меню",()=>togglePin(track));
+  if(!track.isSet)add(storage.hiddenSongs.includes(track.url)?"Вернуть в радио":"Скрыть из радио",()=>{
+    if(storage.hiddenSongs.includes(track.url))storage.hiddenSongs=storage.hiddenSongs.filter(url=>url!==track.url);
+    else {
+      storage.hiddenSongs.push(track.url);
+      if(station.batch){const i=upcoming.findIndex(t=>t.url===track.url);if(i!==-1)upcoming.splice(i,1);}
+    }
+    save();renderQueueCount();
+  });
+  if(event.target.closest("#player,#sleeve,#caption")){
+    add(sleepLabel(),sleepOptions);
+    add(mini?"Развернуть":"Мини-плеер",()=>setMini(!mini));
+  }
   const moods=event.target.closest(".track-row")?.moods;
   if (moods) add("Настроение…",()=>editMood(track,moods));
   if (track.artist) add("К исполнителю",()=>artistLink(node("button"),track).click());
@@ -360,7 +374,8 @@ function sheet(title) {
 }
 async function pickPlaylist(track) {
   if (!credentialStatus.connected) {render("settings");return;}
-  if (!track.urn) {
+  if(Array.isArray(track) && track.some(t=>!t.urn))return toast('Выбирай треки из каталога SoundCloud.');
+  if (!Array.isArray(track) && !track.urn) {
     const found=library.likes?.tracks?.find(t=>t.url===track.url);
     if (!found?.urn) return toast("Для добавления открой трек из каталога SoundCloud.");
     track=found;
@@ -409,9 +424,9 @@ async function editPlaylist(item,addition) {
   if (!d.open) return;
   const tracks=original.tracks.slice();
   status.textContent="";
-  if (addition) {
-    if (tracks.some(t=>t.urn===addition.urn || t.url===addition.url)) status.textContent="Трек уже есть в плейлисте.";
-    else tracks.push(addition);
+  for(const entry of (Array.isArray(addition)?addition:addition?[addition]:[])) {
+    if (tracks.some(t=>t.urn===entry.urn || t.url===entry.url)) status.textContent="Трек уже есть в плейлисте.";
+    else tracks.push(entry);
   }
   const fields=node("div","playlist-info");
   const cover=node("button","cover");
@@ -438,6 +453,11 @@ async function editPlaylist(item,addition) {
   }
   fields.append(cover,info,file);
   const list=node("div","edit-list");
+  const searchSongs=node("input","song-filter");
+  searchSongs.placeholder="Поиск по плейлисту";
+  searchSongs.type="search";
+  searchSongs.setAttribute("aria-label",searchSongs.placeholder);
+  searchSongs.oninput=()=>{draw();list.scrollTop=0;};
   const footer=node("div","sheet-head");
   const amount=node("small");
   const draw=()=>{
@@ -445,9 +465,10 @@ async function editPlaylist(item,addition) {
     amount.textContent=tracks.length+" / 500";
     if(!tracks.length)list.append(node("p","page-description","Добавь треки через правую кнопку мыши."));
     tracks.forEach((t,i)=>{
+      if(!(t.title+" "+t.artist).toLowerCase().includes(searchSongs.value.trim().toLowerCase()))return;
       const row=node("div","edit-row");
       row.draggable=true;
-      const name=node("span","",t.title);
+      const name=node("span","",[t.title,t.artist].filter(Boolean).join(" · "));
       name.title=t.title;
       const move=to=>{
         if (to<0 || to>=tracks.length) return;
@@ -460,11 +481,17 @@ async function editPlaylist(item,addition) {
         const raw=e.dataTransfer.getData("application/x-aftertone");
         if (/^\d+$/.test(raw) && +raw<tracks.length) {tracks.splice(i,0,tracks.splice(+raw,1)[0]);draw();}
       };
-      const up=actionButton("↑",()=>move(i-1),!i),down=actionButton("↓",()=>move(i+1),i===tracks.length-1);
+      const filtering=!!searchSongs.value.trim();
+      row.draggable=!filtering;
+      const up=actionButton("↑",()=>move(i-1),filtering||!i),down=actionButton("↓",()=>move(i+1),filtering||i===tracks.length-1);
       up.title="Выше";down.title="Ниже";
       row.append(name,up,down,button("close","Убрать из плейлиста",()=>{tracks.splice(i,1);draw();}));
       list.append(row);
     });
+    if(searchSongs.value.trim()){
+      amount.textContent="Найдено "+list.querySelectorAll(".edit-row").length+" из "+tracks.length;
+      if(!list.children.length)list.append(node("p","page-description","Ничего не найдено"));
+    }
   };
   const commit=actionButton("Сохранить",async()=>{
     if (!title.value.trim()) {title.focus();status.textContent="Введи название.";return;}
@@ -492,7 +519,7 @@ async function editPlaylist(item,addition) {
   });
   commit.classList.add("commit");
   footer.append(amount,commit);
-  d.append(fields,list,status,footer);
+  d.append(fields,searchSongs,list,status,footer);
   draw();
   if(!item)title.focus();
   if(addition)list.scrollTop=list.scrollHeight;
@@ -525,6 +552,7 @@ function initFeatures() {
     if (event.target.closest("dialog, input, textarea")) return;
     const row=event.target.closest(".track-row,.album");
     const track=row?.track || row?.release || (event.target.closest("#player,#sleeve,#caption,.feature")?event.target.closest(".feature")?.track||current:null);
+    if(mini){event.preventDefault();setMini(false);return;}
     if(track) showMenu(event,track,row?.release ? {item:row.release,view:artistView} : trackAlbum.get(track.url));
   });
   document.addEventListener("pointerdown",e=>{if(menu && !menu.contains(e.target))closeMenu();},true);

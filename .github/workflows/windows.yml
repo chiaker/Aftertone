@@ -1,0 +1,63 @@
+name: Windows
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Check sources
+        shell: pwsh
+        run: |
+          cargo fmt --check
+          if ($LASTEXITCODE) { exit 1 }
+          foreach ($script in 'app','site-controls','desktop','features') {
+            node --check "ui/$script.js"
+            if ($LASTEXITCODE) { exit 1 }
+          }
+      - name: Build, test and package
+        run: ./installer/build.ps1
+      - name: Isolated WebView2 checks
+        run: ./tests/desktop.ps1
+      - name: Check packages and upgrade on disposable Windows runner
+        shell: pwsh
+        run: |
+          $version = (Get-Content Cargo.toml | Select-String '^version = "([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          ./tests/packages.ps1 -Versions $version
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Expected a disposable runner' }
+          $app = Join-Path $env:LOCALAPPDATA 'Programs/Aftertone/Aftertone.exe'
+          if (Test-Path $app) { throw 'Aftertone already installed' }
+          $out = "dist/Aftertone-$version"
+          ./target/wix/wix.exe build installer/Aftertone.wxs -arch x64 -d Version=0.9.1 -d DisplayVersion=0.9.1 -d Output=$out -out target/upgrade-test.msi -pdbtype none
+          if ($LASTEXITCODE) { exit 1 }
+          function Invoke-InstallerTest($op,$package) {
+            $result = Start-Process msiexec.exe -ArgumentList "$op $package /qn /norestart" -WindowStyle Hidden -Wait -PassThru
+            if ($result.ExitCode) { throw "Windows Installer failed with $($result.ExitCode)" }
+          }
+          $current = "$out-Setup-x64.msi"
+          Invoke-InstallerTest '/i' 'target/upgrade-test.msi'
+          if (!(Test-Path $app)) { throw 'Install failed' }
+          Invoke-InstallerTest '/i' $current
+          if ((Get-FileHash $app).Hash -ne (Get-FileHash "$out/Aftertone.exe").Hash) { throw 'Upgrade failed' }
+          if ((Get-ItemPropertyValue 'HKCU:/Software/chiaker/Aftertone' Version) -eq '0.9.1') { throw 'Version did not change' }
+          Invoke-InstallerTest '/x' $current
+          if (Test-Path $app) { throw 'Uninstall failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aftertone-Windows-x64
+          path: |
+            dist/*-Setup-x64.exe
+            dist/*.msi
+            dist/*.zip
+            dist/SHA256SUMS.txt

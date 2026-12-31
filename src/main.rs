@@ -1,9 +1,12 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod credentials;
+mod desktop;
 mod media;
+mod readers;
 mod site;
 mod soundcloud;
+mod updates;
 
 use credentials::{ApiKeys, CredentialStore};
 use serde::Deserialize;
@@ -85,6 +88,22 @@ enum AccountAction {
 #[derive(Deserialize)]
 #[serde(tag = "command", rename_all = "snake_case")]
 enum Command {
+    #[serde(skip)]
+    RetryRead {
+        id: u32,
+        epoch: u32,
+        task: Box<Command>,
+    },
+    WindowMode {
+        id: u32,
+        mode: String,
+        enabled: bool,
+    },
+    Updates {
+        id: u32,
+        open: bool,
+        install: Option<String>,
+    },
     Fullscreen {
         id: u32,
         enabled: bool,
@@ -93,6 +112,9 @@ enum Command {
         id: u32,
         title: String,
         artist: String,
+        artwork: Option<String>,
+        #[serde(default)]
+        notify: bool,
         playing: bool,
         next: bool,
         previous: bool,
@@ -142,6 +164,8 @@ enum Command {
 }
 
 enum AppEvent {
+    Activate,
+    Exit,
     Desktop(Command),
     Transport(&'static str),
     Site(u32, site::Action),
@@ -166,9 +190,14 @@ fn assets(request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
             "text/html; charset=utf-8",
             include_bytes!("../ui/index.html"),
         )),
+        "/Onest.ttf" => Some(("font/ttf", include_bytes!("../ui/Onest.ttf"))),
         "/Inter.ttf" => Some(("font/ttf", include_bytes!("../ui/Inter.ttf"))),
         "/style.css" => Some(("text/css; charset=utf-8", include_bytes!("../ui/style.css"))),
         "/hls.js" => Some(("text/javascript", include_bytes!("../ui/hls.js"))),
+        "/desktop.js" => Some((
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/desktop.js"),
+        )),
         "/features.js" => Some((
             "text/javascript; charset=utf-8",
             include_bytes!("../ui/features.js"),
@@ -202,19 +231,70 @@ fn search_status(uses_api: bool, stored: bool) -> Value {
     json!({ "usesApi": uses_api, "stored": stored })
 }
 
-fn background(proxy: EventLoopProxy<AppEvent>) -> mpsc::Sender<Command> {
+fn background(proxy: EventLoopProxy<AppEvent>) -> std::sync::Arc<mpsc::Sender<Command>> {
     let (sender, receiver) = mpsc::channel();
+    let sender = std::sync::Arc::new(sender);
+    let mut readers = readers::Readers::new(proxy.clone(), std::sync::Arc::downgrade(&sender));
     thread::spawn(move || {
         let mut store = CredentialStore::default();
-        let saved_keys = store.read().ok().flatten();
+        let isolated = std::env::var_os("AFTERTONE_TEST_PROFILE").is_some();
+        let saved_keys = if isolated {
+            None
+        } else {
+            store.read().ok().flatten()
+        };
         let mut stored = saved_keys.is_some();
-        let keys = saved_keys.or_else(ApiKeys::from_environment);
+        let keys = if isolated {
+            None
+        } else {
+            saved_keys.or_else(ApiKeys::from_environment)
+        };
         let mut uses_api = keys.is_some();
         let mut service = soundcloud::SoundCloud::new(keys);
         for command in receiver {
+            if matches!(
+                command,
+                Command::Account {
+                    action: AccountAction::Logout | AccountAction::Login,
+                    ..
+                } | Command::DeleteCredentials { .. }
+                    | Command::SaveCredentials { .. }
+            ) {
+                readers.invalidate();
+            }
+            if uses_api
+                && readers::Readers::accepts(&command)
+                && let Ok(sc) = &mut service
+            {
+                if let Err((id, e)) = readers.submit(sc, command) {
+                    let _ = proxy.send_event(AppEvent::Reply(reply(id, Err(e))));
+                }
+                continue;
+            }
             let (id, result) = match command {
+                Command::SaveCredentials { id, .. }
+                | Command::DeleteCredentials { id }
+                | Command::Account { id, .. }
+                    if isolated =>
+                {
+                    (id, Err("Тестовый профиль"))
+                }
+                Command::RetryRead { id, epoch, task } => (
+                    id,
+                    if readers.valid(epoch) {
+                        service
+                            .as_mut()
+                            .map_err(|_| "Сервис недоступен")
+                            .and_then(|sc| readers::read(sc, &task))
+                    } else {
+                        Err("Запрос отменён")
+                    },
+                ),
                 Command::Ready { id } => {
                     let mut data = search_status(uses_api, stored);
+                    data["version"] = json!(env!("CARGO_PKG_VERSION"));
+                    data["startup"] = json!(desktop::startup(None).unwrap_or(false));
+                    data["cacheId"] = json!(service.as_ref().ok().and_then(|s| s.cache_id()));
                     data["connected"] = json!(service.as_ref().is_ok_and(|s| s.connected()));
                     data["redirect"] = json!(soundcloud::REDIRECT);
                     (id, Ok(data))
@@ -327,7 +407,35 @@ fn background(proxy: EventLoopProxy<AppEvent>) -> mpsc::Sender<Command> {
                             search_status(uses_api, stored)
                         }),
                 ),
-                Command::Fullscreen { .. }
+                Command::Updates { id, open, install } => {
+                    let proxy = proxy.clone();
+                    thread::spawn(move || {
+                        let result = if open {
+                            open::that_detached(
+                                "https://github.com/chiaker/Aftertone/releases/latest",
+                            )
+                            .map(|_| Value::Null)
+                            .map_err(|_| "Не удалось открыть GitHub")
+                        } else {
+                            if let Some(tag) = install {
+                                if isolated {
+                                    Err("Установка отключена в тестовом профиле")
+                                } else {
+                                    updates::install(&tag).map(|()| {
+                                        let _ = proxy.send_event(AppEvent::Exit);
+                                        Value::Null
+                                    })
+                                }
+                            } else {
+                                updates::latest()
+                            }
+                        };
+                        let _ = proxy.send_event(AppEvent::Reply(reply(id, result)));
+                    });
+                    continue;
+                }
+                Command::WindowMode { .. }
+                | Command::Fullscreen { .. }
                 | Command::Media { .. }
                 | Command::Site { .. }
                 | Command::ConfigureCredentials { .. }
@@ -347,6 +455,8 @@ fn background(proxy: EventLoopProxy<AppEvent>) -> mpsc::Sender<Command> {
 }
 
 struct App {
+    tray: Option<tray_icon::TrayIcon>,
+    layout: desktop::Layout,
     site: Option<site::Player>,
     standby: Option<site::Player>,
     media: Option<media::Session>,
@@ -354,7 +464,7 @@ struct App {
     webview: Option<WebView>,
     context: WebContext,
     window: Option<Window>,
-    sender: mpsc::Sender<Command>,
+    sender: std::sync::Arc<mpsc::Sender<Command>>,
     proxy: EventLoopProxy<AppEvent>,
     failure: Option<String>,
 }
@@ -396,7 +506,11 @@ impl App {
                     return;
                 }
                 match serde_json::from_str(request.body()) {
-                    Ok(command @ (Command::Media { .. } | Command::Fullscreen { .. })) => {
+                    Ok(
+                        command @ (Command::WindowMode { .. }
+                        | Command::Media { .. }
+                        | Command::Fullscreen { .. }),
+                    ) => {
                         let _ = proxy.send_event(AppEvent::Desktop(command));
                     }
                     Ok(Command::Site { id, action }) => {
@@ -476,6 +590,15 @@ impl ApplicationHandler<AppEvent> for App {
             {
                 return;
             }
+            if self.tray.is_some() {
+                if let Some(window) = &self.window {
+                    window.set_visible(false);
+                }
+                if let Some(player) = &self.site {
+                    player.window.set_visible(false);
+                }
+                return;
+            }
             self.media.take();
             self.standby.take();
             self.site.take();
@@ -486,6 +609,17 @@ impl ApplicationHandler<AppEvent> for App {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: AppEvent) {
         match event {
+            AppEvent::Activate => {
+                if let Some(window) = &self.window {
+                    window.set_visible(true);
+                    window.set_minimized(false);
+                    window.focus_window();
+                }
+            }
+            AppEvent::Exit => {
+                self.tray.take();
+                event_loop.exit();
+            }
             AppEvent::Transport(action) => {
                 if let Some(webview) = &self.webview {
                     let _ =
@@ -493,6 +627,30 @@ impl ApplicationHandler<AppEvent> for App {
                 }
             }
             AppEvent::Desktop(command) => match command {
+                Command::WindowMode { id, mode, enabled } => {
+                    let result = match mode.as_str() {
+                        "mini" => {
+                            if let Some(w) = &self.window {
+                                self.layout.mini(w, enabled);
+                            }
+                            Ok(json!(enabled))
+                        }
+                        "tray" => {
+                            if enabled && self.tray.is_none() {
+                                self.tray = desktop::tray(self.proxy.clone()).ok();
+                            }
+                            if !enabled {
+                                self.tray.take();
+                            }
+                            Ok(json!(self.tray.is_some()))
+                        }
+                        "startup" => desktop::startup(Some(enabled))
+                            .map(|on| json!(on))
+                            .map_err(|_| "Не удалось изменить автозапуск"),
+                        _ => Err("Неизвестный режим окна"),
+                    };
+                    self.send_reply(reply(id, result));
+                }
                 Command::Fullscreen { id, enabled } => {
                     if let Some(window) = &self.window {
                         window.set_fullscreen(
@@ -505,17 +663,22 @@ impl ApplicationHandler<AppEvent> for App {
                     id,
                     title,
                     artist,
+                    artwork,
+                    notify,
                     playing,
                     next,
                     previous,
                 } => {
+                    if notify && playing && std::env::var_os("AFTERTONE_TEST_PROFILE").is_none() {
+                        let _ = media::notify(&title, &artist);
+                    }
                     if self.media.is_none() {
                         self.media =
                             media::Session::new(self.parent_hwnd(), self.proxy.clone()).ok();
                     }
                     let ok = self.media.as_ref().is_some_and(|session| {
                         session
-                            .update(&title, &artist, playing, next, previous)
+                            .update(&title, &artist, artwork.as_deref(), playing, next, previous)
                             .is_ok()
                     });
                     self.send_reply(reply(id, Ok(json!(ok))));
@@ -565,13 +728,19 @@ impl ApplicationHandler<AppEvent> for App {
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let event_loop = EventLoop::<AppEvent>::with_user_event().build()?;
     let proxy = event_loop.create_proxy();
-    let sender = background(proxy.clone());
+
     let data_dir = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .ok_or("LOCALAPPDATA не задана")?
         .join("Aftertone")
         .join("WebView2");
+    if !desktop::first_instance(&data_dir, proxy.clone())? {
+        return Ok(());
+    }
+    let sender = background(proxy.clone());
     let mut app = App {
+        tray: None,
+        layout: desktop::Layout::default(),
         site: None,
         standby: None,
         media: None,

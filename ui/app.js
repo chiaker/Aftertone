@@ -16,6 +16,10 @@ const accents = [
   ["Сиреневый","#c0a3ff"], ["Белый","#f6f7fc"]
 ];
 const storage = {
+  libraryOrder:saved?.libraryOrder||"default",
+  notifications:!!saved?.notifications,tray:!!saved?.tray,adaptive:!!saved?.adaptive,checkUpdates:!!saved?.checkUpdates,
+  leftWidth:Number(saved?.leftWidth)||0,rightWidth:Number(saved?.rightWidth)||0,
+  pins:saved?.pins||[],hiddenSongs:saved?.hiddenSongs||[],queries:saved?.queries||[],
   accent:accents.find(([,value])=>value===saved?.accent)?.[1] || accents[0][1],
   autoplay:saved?.autoplay!==false,
   repeat: saved?.repeat || "off",
@@ -33,7 +37,10 @@ const storage = {
 // Manual additions stay ahead of the automatic continuation. Save their
 // original order so disabling shuffle also works after restarting the app.
 const save = () => {
-  try { localStorage.setItem(storageKey, JSON.stringify(storage)); } catch {}
+  try { localStorage.setItem(storageKey, JSON.stringify(storage)); } catch {
+    clearLibrary();
+    try { localStorage.setItem(storageKey,JSON.stringify(storage)); }catch{toast("Не удалось сохранить настройки. Освободи место в профиле.");}
+  }
 };
 document.documentElement.dataset.theme = storage.theme;
 document.documentElement.style.setProperty("--accent",storage.accent);
@@ -118,7 +125,14 @@ async function openBrowser(url) {
   catch (error) { toast(error.message); }
 }
 
-function artwork(container, track) {
+function coverSource(url, highResolution) {
+  if(!highResolution || url.search) return url.href;
+  const full=new URL(url.href);
+  full.pathname=full.pathname.replace(/-(?:large|small|badge|tiny|mini|t\d{2,3}x\d{2,3})(?=\.(?:jpg|jpeg|webp|png)$)/i,
+    size=>Number(size.match(/\d+/)?.[0])>=500 ? size : "-t500x500");
+  return full.href;
+}
+function artwork(container, track, highResolution=false) {
   container.replaceChildren(icon("music"));
   if (track?.isSet && localCovers[track.urn]) {
     const img=node("img");img.alt="";img.src=localCovers[track.urn];container.replaceChildren(img);return;
@@ -130,10 +144,16 @@ function artwork(container, track) {
     const image = node("img");
     image.alt = "";
     image.decoding = "async";
+    image.classList.add("pending-cover");
+    image.addEventListener("load",()=>image.classList.remove("pending-cover"),{once:true});
     if (!container.id) image.loading = "lazy";
     image.referrerPolicy = "no-referrer";
-    image.addEventListener("error", () => image.replaceWith(icon("music")), { once: true });
-    image.src = url.href;
+    image.onerror=()=>{
+      if(image.src!==url.href){image.src=url.href;return;}
+      image.onerror=null;
+      image.replaceWith(icon("music"));
+    };
+    image.src = coverSource(url, highResolution);
     container.replaceChildren(image);
   } catch {}
 }
@@ -197,6 +217,7 @@ async function login() {
       if (cancelRequested) break;
       if (await account("poll_login")) {
         credentialStatus.connected = true;
+        request("ready").then(v=>{if(credentialStatus.connected)credentialStatus.cacheId=v.cacheId;}).catch(()=>{});
         likeFilter={...likeDefaults};
         likesVisible=100;
         library = {};
@@ -221,13 +242,17 @@ async function logout() {
   try {
     const {revoked} = await account("logout");
     credentialStatus.connected = false;
-    releaseTracks.clear();
+    credentialStatus.cacheId=null;
+    artistView=null;
+    clearLibrary();storage.pins=[];storage.queries=[];save();renderPins();
+    prevViews.length=nextViews.length=0;updateArrows();
+    relatedCache.clear();releaseTracks.clear();
     likeFilter={...likeDefaults};
     likesVisible=100;
     library = {};
     profileName = "";
     accountError = "";
-    if (page === "library") render("settings");
+    if (page === "library" || page==="artist") render("settings");
     toast(revoked ? "Вышли из SoundCloud" : "Сеанс удалён на этом ПК. Проверь доступ приложения в SoundCloud.");
   } catch (error) { accountError = error.message; }
   finally { signingOut = false; repaintAccount(); }
@@ -251,6 +276,7 @@ async function loadSection(kind, more = false) {
   const previous = library[kind];
   const state = library[kind] = {visible:more ? previous.visible : 100, tracks:previous?.tracks || [], loading:true};
   if (kind==='likes' && previous && likeRun?.state===previous) likeRun.state=state;
+  if(previous?.ids)state.ids=previous.ids;
   const items = more ? [...state.tracks] : [];
   let cursor = more ? previous.next : null;
   const seen = new Set();
@@ -270,7 +296,9 @@ async function loadSection(kind, more = false) {
       }
     } while (kind === "likes" && cursor);
     state.tracks = items;
+    state.fetchedAt=Date.now();
     state.next = cursor;
+    cacheLibrary();
     if (kind === "likes") {indexLikes();extendLikeQueue(state);}
   } catch (error) {
     state.error = error.message;
@@ -385,7 +413,9 @@ function filteredLikes(items,filter,now=Date.now()) {
     (!filter.genre || (item.genre || "-")===filter.genre) &&
     (!filter.mood || item.moods.includes(filter.mood)) &&
     (!filter.period || item.time>=now-Number(filter.period)*86400000));
+  const played=filter.sort==="listened"?new Map(uniqueTracks(storage.history,library.recent?.tracks || []).map((t,i)=>[t.url,i])):null;
   matches.sort((a,b)=>{
+    if(played)return (played.get(a.track.url)??Infinity)-(played.get(b.track.url)??Infinity);
     switch(filter.sort) {
       case "title":return alphabet.compare(a.track.title,b.track.title);
       case "reverse":return alphabet.compare(b.track.title,a.track.title);
@@ -497,7 +527,7 @@ function renderLikes() {
     control.onchange=()=>change(field,control.value);
     toolbar.append(control);
   }
-  select("sort","Сортировка",[["new","Сначала новые"],["old","Сначала старые"],["title","Название · А–Я"],["reverse","Название · Я–А"],["artist","Исполнитель · А–Я"]]);
+  select("sort","Сортировка",[["new","Сначала новые"],["old","Сначала старые"],["listened","Недавно слушал"],["title","Название · А–Я"],["reverse","Название · Я–А"],["artist","Исполнитель · А–Я"]]);
   select("period","Дата добавления",[["","За всё время"],["7","За неделю"],["30","За 30 дней"],["90","За 90 дней"],["365","За год"]]);
   select("genre","Жанр",[["","Все жанры"],...[...genres].sort((a,b)=>alphabet.compare(a[1],b[1]))]);
   panel.append(toolbar);
@@ -545,14 +575,8 @@ function renderLikes() {
   if (!items.length && (state.error || state.loading)) return;
   const list=node("div");
   const labels=new Map(items.map(item=>[item.track,item.moods]));
-  replaceList(list,result.slice(0,likesVisible),"favorites",result,labels);
   elements.content.append(list);
-  if (result.length>likesVisible) whenNearEnd(()=>{
-    const offset=likesVisible;
-    likesVisible+=100;
-    replaceList(list,result.slice(offset,likesVisible),"favorites",result,labels,true,offset);
-    return likesVisible<result.length;
-  });
+  windowTracks(list,result,"favorites",labels);
 }
 
 function renderLibrary() {
@@ -574,13 +598,24 @@ function renderLibrary() {
     if (kind === "likes") continue;
     const tab = actionButton(label, () => {
       section = kind;
-      if (library[kind]) render("library");
+      if (library[kind] && !library[kind].cached) render("library");
       else loadSection(kind);
     });
     if (selected === kind) tab.setAttribute("aria-current","page");
     tabs.append(tab);
   }
   const state = library[selected];
+  if(state?.tracks.length){
+    const sort=node("select","library-order");
+    sort.setAttribute("aria-label","Порядок в библиотеке");
+    for(const [id,title] of [["default","Из SoundCloud"],["newest","Сначала новые"],["oldest","Сначала старые"],["title","По названию"],["listened","Недавно слушал"]]){
+      const option=node("option","",title);option.value=id;sort.append(option);
+    }
+    sort.title="По дате добавления, если она доступна. Для своих плейлистов — по дате создания.";
+    sort.value=storage.libraryOrder;
+    sort.onchange=()=>{storage.libraryOrder=sort.value;save();render("library");};
+    tabs.append(sort);
+  }
   tabs.append(actionButton("Обновить", () => loadSection(selected), state?.loading || changingLike));
   elements.content.append(tabs);
   if (selected==="playlists") elements.content.append(actionButton("Создать плейлист",()=>editPlaylist(null)));
@@ -588,7 +623,21 @@ function renderLibrary() {
   if (state.loading || state.error) elements.content.append(node("p","page-description",state.error || "Синхронизация…"));
   const list = node("div");
   if (state.tracks.length || !(state.loading || state.error)) {
-    replaceList(list, state.tracks.slice(0, state.visible || 100), selected);
+    const sorted=state.tracks.slice();
+    if(["newest","oldest"].includes(storage.libraryOrder)){
+      const direction=storage.libraryOrder==="newest"?-1:1;
+      const date=t=>likedTime(t) || Date.parse(t.addedAt) || 0;
+      sorted.sort((a,b)=>{
+        const x=date(a),y=date(b);
+        return x && y ? direction*(x-y) : Number(!!y)-Number(!!x);
+      });
+    }
+    if(storage.libraryOrder==="title")sorted.sort((a,b)=>alphabet.compare(a.title,b.title));
+    if(storage.libraryOrder==="listened"){
+      const played=new Map(uniqueTracks(storage.history,library.recent?.tracks || []).map((t,i)=>[t.url,i]));
+      sorted.sort((a,b)=>(played.get(a.url)??Infinity)-(played.get(b.url)??Infinity));
+    }
+    replaceList(list, sorted.slice(0, state.visible || 100), selected,sorted);
     elements.content.append(list);
   }
   if (state.tracks.length > (state.visible || 100) || state.next) {
@@ -615,7 +664,7 @@ function setFavoriteButton(control, track) {
   const remote = credentialStatus.connected;
   const label = remote ? (selected ? "Убрать лайк SoundCloud" : "Поставить лайк SoundCloud")
     : selected ? "Убрать из избранного" : "Добавить в избранное";
-  control.disabled = !track || (remote && (track.isSet || track.url.includes("/sets/") || !library.likes?.ids || changingLike || signingOut));
+  control.disabled = !track || (remote && (track.isSet || track.url.includes("/sets/") || !library.likes?.ids || library.likes.loading || changingLike || signingOut));
   if(selected && control.getAttribute("aria-pressed")==="false") {control.classList.add("like-pop");control.onanimationend=()=>control.classList.remove("like-pop");}
   control.setAttribute("aria-pressed", String(selected));
   control.setAttribute("aria-label", label);
@@ -626,7 +675,7 @@ function setFavoriteButton(control, track) {
 async function toggleFavorite(track) {
   if (credentialStatus.connected) {
     const likes = library.likes;
-    if (!likes?.ids || changingLike || signingOut) return;
+    if (!likes?.ids || likes.loading || changingLike || signingOut) return;
     changingLike = true;
     const liked = !isFavorite(track);
     try {
@@ -634,12 +683,20 @@ async function toggleFavorite(track) {
       if (library.likes !== likes) return;
       if (liked) likes.tracks.unshift({...track,likedAt:new Date().toISOString()});
       else likes.tracks = likes.tracks.filter(item => item.url !== track.url && (!track.urn || item.urn !== track.urn));
-      indexLikes();
+      indexLikes();cacheLibrary();
+      if(!liked) undoNotice("Лайк снят",()=>{if(library.likes===likes && !isFavorite(track))toggleFavorite(track);});
     } catch (error) { toast(error.message); }
     finally { changingLike = false; repaintAccount(); }
     return;
   }
-  if (isFavorite(track)) storage.favorites = storage.favorites.filter((item) => item.url !== track.url);
+  if (isFavorite(track)) {
+    const index=storage.favorites.findIndex(item=>item.url===track.url);
+    const [removed]=storage.favorites.splice(index,1);
+    undoNotice("Убрано из избранного",()=>{
+      if(credentialStatus.connected || !removed || isFavorite(removed))return;
+      storage.favorites.splice(index,0,removed);save();repaintAccount();
+    });
+  }
   else storage.favorites.unshift({...track,likedAt:new Date().toISOString()});
   save();
   setFavoriteButton(elements["now-heart"], current);
@@ -675,6 +732,13 @@ function replaceList(frame, list, mode, playbackList = null, labels = null, appe
     row.release=page==="artist" && mode==="artist" && artistView.tab==="releases" ? artistView.releases.selected : null;
     const select = node("button", "track-main");
     select.type = "button";
+    if(frame.id!=="home-queue" && !track.isSet && !["queue","upcoming"].includes(mode)){
+      row.classList.toggle("picked",picked.has(track.url));
+      select.addEventListener("click",e=>{
+        if(e.ctrlKey||e.shiftKey){e.preventDefault();e.stopImmediatePropagation();selectRows(row,e.shiftKey);}
+        else if(picked.size)clearSelection();
+      },true);
+    }
     select.addEventListener("click", () => {
       if (mode !== "queue" && mode !== "upcoming" && current?.url === track.url && active?.ready) {
         active.widget.toggle();
@@ -696,7 +760,7 @@ function replaceList(frame, list, mode, playbackList = null, labels = null, appe
       playTrack(track);
     });
     const thumb = node("span", "cover");
-    artwork(thumb, track);
+    artwork(thumb, track, mode==="artist" && devicePixelRatio>2);
     const details = node("span", "track-details");
     details.append(node("strong", "", track.title), artistLink(node("span", "", track.artist || "SoundCloud"),track));
     select.title = [track.title, track.artist].filter(Boolean).join(" — ");
@@ -722,10 +786,7 @@ function replaceList(frame, list, mode, playbackList = null, labels = null, appe
       ? button("close", "Убрать из очереди", () => {
         const rows = frame.id === "home-queue" ? "#home-queue" : mode === "queue" ? "#page-list" : "#future";
         const offset = rows === "#home-queue" && mode === "upcoming" ? storage.queue.length : 0;
-        if (mode === "queue") {
-          storage.queue.splice(index, 1);
-          save();
-        } else upcoming.splice(index, 1);
+        removeQueued(mode==="queue",index);
         renderQueueCount();
         const remaining = document.querySelectorAll(rows + " .track-main");
         (remaining[Math.min(index + offset, remaining.length - 1)] || elements.content).focus({preventScroll:true});
@@ -876,7 +937,7 @@ function accentPicker() {
     b.value=color;
     b.style.setProperty("--color",color);
     b.onclick=()=>{
-      storage.accent=color;
+      storage.accent=color;storage.adaptive=false;if($("pref-adaptive"))$("pref-adaptive").checked=false;++accentRequest;
       document.documentElement.style.setProperty("--accent",color);
       update();
       save();
@@ -971,6 +1032,7 @@ function renderSettings() {
   else webActions.append(launch);
   web.append(description,webActions);
   elements.content.append(web,integration,panel,theme,accentPicker());
+  desktopSettings();
   if (connected && storage.favorites.length) {
     const local=node("details","old-favorites");
     const list=node("div");
@@ -1037,7 +1099,7 @@ function artistLink(el,track) {
 }
 function artistPhoto(artist) {
   const cover=node("span","cover portrait");
-  artwork(cover,{artwork:artist.avatar});
+  artwork(cover,{artwork:artist.avatar},true);
   return cover;
 }
 
@@ -1094,6 +1156,9 @@ function appendArtistPage(state,field,result,total) {
 
 async function loadArtistTracks(view) {
   if (view.loading || view.complete) return;
+  const first=!view.next && (!view.tracks.length || view.stale);
+  const cached=first && artistCache.get(view.artist.urn);
+  if(cached && Date.now()-cached.at<86400000){view.tracks=cached.tracks;view.stale=true;}
   view.loading=true;
   view.error="";
   const top=page==="artist" && view.tracks.length ? elements.content.scrollTop : 0;
@@ -1101,6 +1166,13 @@ async function loadArtistTracks(view) {
   try {
     const result=await account("artist_tracks",{urn:view.artist.urn,cursor:view.next || null});
     if (view!==artistView) return;
+    if(first){
+      view.tracks=[];view.stale=false;
+      artistCache.delete(view.artist.urn);
+      artistCache.set(view.artist.urn,{at:Date.now(),artist:view.artist,tracks:result.tracks.slice(0,40)});
+      if(artistCache.size>10)artistCache.delete(artistCache.keys().next().value);
+      cacheLibrary();
+    }
     appendArtistPage(view,"tracks",result,view.artist.count);
   } catch (error) {view.error=error.message;}
   finally {
@@ -1169,7 +1241,7 @@ async function fillReleaseCovers(grid) {
       if (item.artwork) {
         const currentGrid=elements.content.querySelector(".release-grid");
         const visible=currentGrid && [...currentGrid.children].find(t=>t.release===item);
-        if (visible) artwork(visible.querySelector(".cover"),item);
+        if (visible) artwork(visible.querySelector(".cover"),item,true);
       }
     } catch { /* The release still opens with a retry action. */ }
   }
@@ -1227,7 +1299,7 @@ function renderReleases(view) {
   for (const item of data.items) {
     const tile=node("button","album");
     const cover=node("span","cover");
-    artwork(cover,item);
+    artwork(cover,item,true);
     const year=item.released?.match(/^\d{4}/)?.[0];
     const meta=[year,releaseKind(item)].filter(Boolean).join(" · ");
     tile.title=item.title+" · "+meta;
@@ -1286,8 +1358,8 @@ function renderArtist() {
   if (view.tab==="releases") return renderReleases(view);
   if (tracks.length) {
     const list=node("div");
-    replaceList(list,tracks,"artist",tracks);
     elements.content.append(list);
+    windowTracks(list,tracks,"artist");
   }
   if (view.loading) elements.content.append(node("p","page-description","Загружаем треки…"));
   else if (view.error) elements.content.append(node("p","page-description",view.error),actionButton("Повторить",()=>loadArtistTracks(view)));
@@ -1361,16 +1433,14 @@ function renderHome() {
   art.append(node("div","disc"));
   if (featured?.artwork) {
     const cover = node("span","cover jacket");
-    artwork(cover,featured);
+    artwork(cover,featured,true);
     const image = cover.querySelector("img");
     if (image) {
       image.loading = "eager";
-      const wash = image.cloneNode();
-      wash.className="wash";
+      const wash = node("img","wash");
+      wash.alt="";
+      image.addEventListener("load",()=>{wash.src=image.currentSrc;},{once:true});
       hero.append(wash);
-      const large = new Image();
-      large.onload = () => {if (image.isConnected) image.src=large.src;};
-      large.src = image.src.replace("-large.","-t500x500.");
       art.append(cover);
     }
   }
@@ -1410,7 +1480,7 @@ function renderHome() {
     tracks.slice(0,8).forEach((track,index) => {
       const tile = node("button","album");
       const cover = node("span","cover");
-      artwork(cover,track);
+      artwork(cover,track,true);
       tile.append(cover,node("strong","",track.title),artistLink(node("small","",track.artist || "SoundCloud"),track));
       tile.track=track;
       tile.onclick = () => {
@@ -1453,6 +1523,9 @@ function renderHome() {
 }
 
 function render(view, scrollTop = 0) {
+  const entering=view!==page;
+  if(entering && $("query-history"))$("query-history").hidden=true;
+  scrollTop=transitionTo(view,scrollTop);
   if (page!==view && (page==="favorites" || view==="favorites")) {
     clearTimeout(searchTimer);
     ++searchGeneration;
@@ -1470,6 +1543,7 @@ function render(view, scrollTop = 0) {
     else control.removeAttribute("aria-current");
   }
   autoObserver?.disconnect();
+  redrawTracks=null;
   elements.content.replaceChildren();
   if (page==="stats") renderStats();
   else if (page==="mix") renderMix();
@@ -1506,6 +1580,10 @@ function render(view, scrollTop = 0) {
     }
   }
   elements.content.scrollTop = scrollTop;
+  redrawTracks?.();
+  if(entering && !matchMedia("(prefers-reduced-motion: reduce)").matches){
+    elements.content.animate([{opacity:.55,transform:"translateY(4px)"},{opacity:1,transform:"none"}],{duration:155,easing:"ease-out"});
+  }
   if (page==="favorites" && JSON.stringify(storage.likeFilter)!==JSON.stringify(likeFilter)) {storage.likeFilter={...likeFilter};save();}
 }
 
@@ -1547,6 +1625,7 @@ elements.search.addEventListener("keydown",event => {
   if (event.key === "Escape" && page!=="artist") {event.preventDefault();resetSearch();elements.search.blur();}
 });
 elements["search-form"].addEventListener("submit",event => {
+  $("query-history").hidden=true;
   event.preventDefault();
   clearTimeout(searchTimer);
   runSearch();
@@ -1558,6 +1637,8 @@ async function runSearch() {
   if (!query) return;
   const generation = ++searchGeneration;
   if (looksLikeLink(query)) { showLink(query); return; }
+  $("query-history").hidden=true;
+  const term=query.slice(0,200);
   const browser = new URL("https://soundcloud.com/search/sounds");
   browser.searchParams.set("q", query);
   if (page !== "search" && page !== "artist") {
@@ -1572,6 +1653,7 @@ async function runSearch() {
   try {
     const result = await request("search", { query: query.slice(0, 200),web:storage.webPlayer });
     if (generation !== searchGeneration) return;
+    storage.queries=[term,...storage.queries.filter(q=>q!==term && !term.startsWith(q))].slice(0,7);save();
     search = result.browser
       ? { ...search, status: "browser", browser: result.browser }
       : { ...search, status: "ready", tracks: result.tracks };
@@ -1690,20 +1772,27 @@ function resumePlayback(session) {
   session.widget.seekTo(ms);
   session.position=ms;
 }
+let announcedUrl="";
 function syncMedia() {
   if (!current || (!active?.ready && !resume)) return;
-  const info={title:String(current.title).slice(0,320),artist:String(current.artist||"SoundCloud").slice(0,200),
+  const info={artwork:current.artwork||null,title:String(current.title).slice(0,320),artist:String(current.artist||"SoundCloud").slice(0,200),
     playing:!!active?.playing,next:!elements.next.disabled,previous:!elements.previous.disabled};
   const key=JSON.stringify(info);
   if (lastMedia===key) return;
   lastMedia=key;
+  if(info.playing && announcedUrl!==current.url){
+    announcedUrl=current.url;
+    info.notify=storage.notifications;
+  }
   request("media",info).then(ok=>{window.mediaConnected=ok;}).catch(()=>{});
 }
 window.aftertoneMedia=action=>{
+  if(action==="toggle"){elements.play.click();return;}
   if (action==="next" || action==="previous") elements[action].click();
   else if (action==="play" && !active?.playing || action==="pause" && active?.playing) elements.play.click();
 };
 function toggleScreen(enabled=!document.body.classList.contains("immersive")) {
+  if (mini) {setMini(false);return;}
   if (!current) return;
   document.body.classList.toggle("immersive",enabled);
   elements.expand.replaceChildren(icon(enabled?"collapse":"expand"));
@@ -1718,6 +1807,7 @@ $("sleeve").title="На весь экран · F11";
 window.addEventListener("pagehide",checkpoint);
 
 function setTimeline(position, duration) {
+  if(active)observeProgress(active,position);
   countListening(position);
   const max = Math.max(0, Math.round(duration || 0));
   if (elements.seek.max !== String(max)) elements.seek.max = String(max);
@@ -1731,6 +1821,7 @@ function setTimeline(position, duration) {
 
 function setPlaying(playing) {
   const started=playing && !active?.playing;
+  if(started && active){active.progressAt=Date.now();active.manualPause=false;}
   if (active) active.playing = playing;
   if(started) prefetchRadio();
   document.body.classList.toggle("running",!!playing);
@@ -1801,13 +1892,14 @@ function fadeLight(src) {
 }
 function showSleeve(track) {
   const sleeve = $("sleeve");
-  artwork(sleeve,track);
+  artwork(sleeve,track,true);
   const image = sleeve.querySelector("img");
   fadeLight(image?.src || "");
-  if (image && image.src.includes("-large.")) {
-    const preview = new Image();
-    preview.onload = () => { if (image.isConnected) image.src = preview.src; };
-    preview.src = image.src.replace("-large.", "-t500x500.");
+  if(image){
+    const first=image.src;
+    image.addEventListener("load",()=>{
+      if(image.isConnected && image.currentSrc!==first)fadeLight(image.currentSrc);
+    },{once:true});
   }
   $("caption").replaceChildren();
   if (track) $("caption").append(node("strong", "", track.title), artistLink(node("small", "", track.artist),track));
@@ -1815,7 +1907,7 @@ function showSleeve(track) {
 
 function updateNow() {
   elements.expand.disabled=!current;
-  showSleeve(current);
+  showSleeve(current);applyAccent();
   for (const row of document.querySelectorAll(".track-row")) {
     row.classList.toggle("current", row.dataset.url === current?.url);
   }
@@ -1965,7 +2057,7 @@ function prepareNext(session) {
   session.prepareTimer=setTimeout(()=>{
     if (session!==active || !session.recorded || session.failed) return;
     request("site",{action:"prepare",ticket:session.ticket,url}).catch(()=>{});
-  },600);
+  },280);
 }
 
 async function playWebsite(session,fail) {
@@ -1980,7 +2072,9 @@ async function playWebsite(session,fail) {
   });
   session.widget={
     play:()=>control("play"),toggle:()=>control("toggle"),
-    seekTo:ms=>control("seek",ms),setVolume:v=>control("volume",v)
+    seekTo:ms=>control("seek",ms),setVolume:v=>call("volume",v).catch(()=>{
+      if(session===active && storage.volume===v)session.appliedVolume=undefined;
+    })
   };
   await request("site",{action:"start",url:session.track.url,ticket,muted:storage.volume===0});
   if (session!==active) return;
@@ -2002,7 +2096,7 @@ async function playWebsite(session,fail) {
     }
   }
   const poll=async()=>{
-    if (session!==active || pending) return;
+    if (session!==active || pending || session.failed) return;
     pending=true;
     try {
       const auto=Date.now()<deadline;
@@ -2013,6 +2107,7 @@ async function playWebsite(session,fail) {
         clearInterval(session.poll);
         session.poll=setInterval(poll,500);
       }
+      session.prompt=!!state?.prompt;
       if (state?.prompt && !session.recorded) {
         deadline=Date.now()+30000;
         elements["player-state"].textContent="Нужно действие на сайте";
@@ -2063,6 +2158,11 @@ async function playWebsite(session,fail) {
       prepareNext(session);
       refreshTransport();
     } catch (error) {
+      if(session===active && session.playing && !session.manualPause){
+        if(Date.now()-session.progressAt<17000)return;
+        if(!navigator.onLine){restoreOnConnect=session;return;}
+        if(Date.now()-retryStamp>=30000){restartStream(session);return;}
+      }
       if (session===active && Date.now()-startTime>20000) {
         clearInterval(session.poll);
         fail(error.message);
@@ -2125,13 +2225,20 @@ async function playSource(session, fail) {
     refreshTransport();
   };
   audio.onended = () => { if (valid()) {setPlaying(false); finishTrack();} };
-  audio.onerror = () => { if (valid()) fail("WebView2 не смог воспроизвести поток."); };
+  audio.onerror = () => {
+    if(!valid())return;
+    if(audio.error?.code===2 && session.recorded && !session.manualPause && Date.now()-retryStamp>=30000 && navigator.onLine)restartStream(session);
+    else fail("WebView2 не смог воспроизвести поток.");
+  };
   session.timer = setTimeout(() => fail("Поток не отвечает. Проверь подключение или повтори попытку."),25000);
   if (window.Hls?.isSupported()) {
     const hls = session.hls = new Hls({enableWorker:false, maxBufferLength:30, maxMaxBufferLength:60});
     hls.on(Hls.Events.ERROR, (_,data) => {
       if (!data.fatal || !valid()) return;
       const code = data.response?.code;
+      if(data.type===Hls.ErrorTypes.NETWORK_ERROR && (!code || code>=500) && session.recorded && navigator.onLine && !session.manualPause && Date.now()-retryStamp>=30000){
+        restartStream(session);return;
+      }
       fail(data.type === Hls.ErrorTypes.NETWORK_ERROR
         ? "Ошибка загрузки аудио" + (code ? " (HTTP " + code + ")" : "") + ". Повтори попытку или открой трек на сайте."
         : "Не удалось воспроизвести формат аудио.");
@@ -2152,7 +2259,11 @@ async function playTrack(track, savePrevious = true, skips = 0, official = false
     active.widget.play();
     return;
   }
-  if (savePrevious && current && current.url !== track.url) backStack.push(current);
+  if(current?.url!==track.url)retryStamp=0;
+  if (savePrevious && current && current.url !== track.url) {
+    backStack.push(current);
+    if(backStack.length>200)backStack.shift();
+  }
   if (active?.site && !web) request("site",{action:"close"}).catch(()=>{});
   detachWidget();
   current = track;
@@ -2161,6 +2272,7 @@ async function playTrack(track, savePrevious = true, skips = 0, official = false
   document.body.classList.add("has-track");
   $("playback-error").hidden = true;
   renderQueueCount();
+  if(restoreOnConnect && restoreOnConnect!==active)restoreOnConnect=null;
   const session = { track, skips, position: 0, index: 0, count: 1, ready: false, seeking: false, widget: null };
   session.resumeAt=resume?.track.url===track.url ? resume.position : 0;
   resume=null;
@@ -2186,7 +2298,8 @@ async function playTrack(track, savePrevious = true, skips = 0, official = false
     if (session !== active || session.failed) return;
     clearTimeout(session.timer);
     session.ready = false;
-    session.failed = true;
+    if(!navigator.onLine && !session.manualPause && !denied)restoreOnConnect=session;
+    session.failed = true;logEvent("Ошибка воспроизведения · "+(session.site?"сайт":session.audio?"аудио":"API или виджет"));
     session.hls?.destroy();
     session.audio?.pause();
     const warning = $("playback-error");
@@ -2302,7 +2415,7 @@ function updateVolume(value, persist = true) {
   elements.mute.replaceChildren(icon(storage.volume ? "volume" : "mute"));
   elements.mute.title = storage.volume ? "Выключить звук" : "Включить звук";
   elements.mute.setAttribute("aria-label", elements.mute.title);
-  if (active?.ready || active?.site) {active.appliedVolume=storage.volume;active.widget.setVolume(storage.volume);}
+  if (active?.ready || (active?.site && !storage.volume)) {active.appliedVolume=storage.volume;active.widget.setVolume(storage.volume);}
   if (persist) save();
 }
 
@@ -2319,6 +2432,7 @@ document.addEventListener("click", (event) => {
   const viewButton = event.target.closest("[data-view]");
   if (viewButton) {
     clearTimeout(searchTimer);
+    $("query-history").hidden=true;
     if (page!=="favorites") elements.search.value="";
     render(viewButton.dataset.view);
   }
@@ -2365,7 +2479,7 @@ document.addEventListener("paste", (event) => {
 });
 
 elements.play.addEventListener("click", () => {
-  if (active?.ready) active.widget.toggle();
+  if (active?.ready) {active.manualPause=!!active.playing;if(active.manualPause)restoreOnConnect=null;active.widget.toggle();}
   else if (current) playTrack(current,false);
 });
 elements.next.addEventListener("click", () => playNext());
@@ -2400,6 +2514,7 @@ for (const control of document.querySelectorAll("button[aria-label]")) {
   if (!control.title) control.title=control.getAttribute("aria-label");
 }
 $("shuffle").addEventListener("click",toggleShuffle);
+initDesktop();
 initFeatures();
 showShuffle();
 updateVolume(storage.volume);
@@ -2407,6 +2522,9 @@ restoreSession();
 render("home");
 request("ready").then((status) => {
   credentialStatus = status;
+  restoreLibrary();renderPins();
+  if(storage.tray)request("window_mode",{mode:"tray",enabled:true}).then(ok=>{if(!ok){storage.tray=false;save();toast("Не удалось включить трей");}}).catch(()=>{});
+  if(storage.checkUpdates)checkRelease(true);
   refreshTransport();
   refillRestoredQueue();
   if (status.connected) {

@@ -188,11 +188,15 @@ pub fn handle(
         }
         Action::Start { url, ticket, muted } => {
             let link = track(&url).ok_or("Нужна ссылка на трек SoundCloud.")?;
+            if let Some(old) = app.site.as_ref() {
+                old.mute(true)?;
+            }
             let prepared = app.standby.take().filter(|p| {
                 p.target
                     .as_ref()
                     .is_some_and(|(_, path)| path == link.path())
             });
+            let warm = prepared.is_some();
             if let Some(next) = prepared {
                 let show = app.site.as_ref().is_some_and(|p| {
                     p.window.is_visible() == Some(true) && p.window.is_minimized() != Some(true)
@@ -208,7 +212,9 @@ pub fn handle(
                 app.site =
                     Some(Player::new(app, events, link.as_str(), false).map_err(|_| FAILED)?);
             }
-            app.site.as_ref().unwrap().mute(muted)?;
+            // A cold navigation can still be playing the previous document.
+            // Keep it muted until the new page reports that it is ready.
+            app.site.as_ref().unwrap().mute(muted || !warm)?;
             app.site.as_mut().unwrap().target = Some((ticket, link.path().to_owned()));
         }
         Action::Control { ticket, op, value } => {

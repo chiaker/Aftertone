@@ -24,6 +24,8 @@ type Result<T> = std::result::Result<T, &'static str>;
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Session {
+    #[serde(default)]
+    cache: Option<String>,
     access_token: String,
     refresh_token: String,
     expires: u64,
@@ -76,6 +78,17 @@ fn callback(line: &str, state: &str) -> Option<Result<String>> {
 }
 
 impl SoundCloud {
+    pub fn cache_id(&self) -> Option<String> {
+        self.session.as_ref().map(|session| {
+            if let Some(cache) = &session.cache {
+                return cache.clone();
+            }
+            BASE64_URL_SAFE_NO_PAD.encode(Sha256::digest(format!(
+                "aftertone-local-library:{}",
+                session.refresh_token
+            )))
+        })
+    }
     pub fn connected(&self) -> bool {
         self.session.is_some()
     }
@@ -197,6 +210,11 @@ impl SoundCloud {
         }
         let grant: Grant = response.json().map_err(|_| INVALID)?;
         let session = Session {
+            cache: if fields.contains(&("grant_type", "refresh_token")) {
+                self.cache_id()
+            } else {
+                Some(nonce()?)
+            },
             access_token: grant.access_token,
             refresh_token: grant.refresh_token,
             expires: now() + grant.expires_in.min(86400),
@@ -245,6 +263,10 @@ impl SoundCloud {
                 .send()
                 .map_err(|_| NETWORK_ERROR)?;
             match response.status() {
+                StatusCode::UNAUTHORIZED if self.credentials.is_none() => {
+                    self.unauthorized = true;
+                    return Err(RELOGIN);
+                }
                 StatusCode::UNAUTHORIZED => continue,
                 StatusCode::TOO_MANY_REQUESTS => {
                     return Err("Лимит запросов SoundCloud. Повтори позже.");
@@ -694,7 +716,7 @@ fn collection_page(data: &Value, path: &str) -> Result<Value> {
         let hints=item["description"].as_str().unwrap_or("").split_whitespace()
             .filter(|s|s.starts_with('#') && s.len()<55).take(16).collect::<Vec<_>>().join(" ");
         let mut track=json!({"title":item["title"].as_str()?,"artist":item["user"]["username"],"artistUrn":item["user"]["urn"],"artistAvatar":item["user"]["avatar_url"],"url":url.as_str(),
-            "hints":hints,"bpm":item["bpm"],"genre":item["genre"], "tags":item["tag_list"], "likedAt":item["liked_at"],
+            "hints":hints,"bpm":item["bpm"],"genre":item["genre"], "tags":item["tag_list"], "likedAt":item["liked_at"],"addedAt":entry["liked_at"].as_str().or_else(||entry["added_at"].as_str()).or_else(||if path=="/me/playlists" || entry.get("origin").is_some(){entry["created_at"].as_str()}else{None}),
             "access":item["access"],"duration":item["duration"],"urn":item["urn"],"artwork":item["artwork_url"],"isSet":set});
         if set {
             let kind = item["set_type"].as_str().filter(|v|!v.is_empty()).or_else(||item["playlist_type"].as_str()).unwrap_or("");

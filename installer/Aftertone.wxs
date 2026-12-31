@@ -16,9 +16,10 @@
             <File Id="Exe" Source="$(var.Output)\Aftertone.exe" />
             <File Source="$(var.Output)\WebView2Loader.dll" />
             <File Source="$(var.Output)\Inter-OFL.txt" />
+            <File Source="$(var.Output)\OFL.txt" />
             <File Source="$(var.Output)\Phosphor-LICENSE.txt" />
             <File Source="$(var.Output)\hls-LICENSE.txt" />
-            <Shortcut Id="Start" Directory="ProgramMenuFolder" Name="Aftertone" WorkingDirectory="INSTALLFOLDER" Target="[#Exe]" Icon="Aftertone.ico" />
+            <Shortcut Id="Start" Directory="ProgramMenuFolder" Name="Aftertone" WorkingDirectory="INSTALLFOLDER" Target="[#Exe]" Icon="Aftertone.ico"><ShortcutProperty Key="System.AppUserModel.ID" Value="chiaker.Aftertone" /></Shortcut>
             <RegistryValue Root="HKCU" Key="Software\chiaker\Aftertone" Name="Version" Value="$(var.Version)" Type="string" KeyPath="yes" />
             <RemoveFolder Id="RemoveApp" Directory="INSTALLFOLDER" On="uninstall" />
           </Component>
@@ -32,7 +33,7 @@
       <TextStyle Id="Title" FaceName="Segoe UI" Size="15" Bold="yes" />
       <Property Id="DefaultUIFont" Value="Normal" />
       <Dialog Id="Welcome" Width="330" Height="155" Title="Установка Aftertone">
-        <Control Id="Header" Type="Text" X="16" Y="14" Width="300" Height="26" Text="{\Title}Aftertone $(var.Version)" />
+        <Control Id="Header" Type="Text" X="16" Y="14" Width="300" Height="26" Text="{\Title}Aftertone $(var.DisplayVersion)" />
         <Control Id="Text" Type="Text" X="17" Y="49" Width="295" Height="50" Text="Закройте предыдущую версию перед установкой. Приложение установится для текущего пользователя. Ярлык появится в меню «Пуск»." />
         <Control Id="Line" Type="Line" X="0" Y="106" Width="330" Height="1" />
         <Control Id="Install" Type="PushButton" X="153" Y="120" Width="85" Height="20" Default="yes" Text="Установить"><Publish Event="EndDialog" Value="Return" /></Control>
