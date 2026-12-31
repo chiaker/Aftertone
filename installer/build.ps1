@@ -9,8 +9,14 @@ $env:RUSTFLAGS = "--remap-path-prefix=$HOME=profile --remap-path-prefix=$PWD=pro
 function Assert-BuildResult {
     if ($LASTEXITCODE -ne 0) { throw "Tool failed ($LASTEXITCODE)" }
 }
-cargo build --release --locked
+# Use the loader from this build, even when MSVC links WebView2 statically.
+$loaderBuild = @(cargo build --release --locked --message-format=json-render-diagnostics |
+    Where-Object { $_ -like '*"build-script-executed"*' -and $_ -like '*webview2-com-sys*' } |
+    ConvertFrom-Json | Where-Object { $_.package_id -match '#webview2-com-sys@' })
 Assert-BuildResult
+if ($loaderBuild.Count -ne 1) { throw "Expected one webview2-com-sys build, found $($loaderBuild.Count)" }
+$loader = Join-Path $loaderBuild[0].out_dir 'x64\WebView2Loader.dll'
+Copy-Item -LiteralPath $loader -Destination 'target\release\WebView2Loader.dll'
 cargo test --release --locked
 Assert-BuildResult
 if (!(Test-Path target\wix\wix.exe)) {
